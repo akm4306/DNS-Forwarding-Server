@@ -132,6 +132,7 @@ int main() {
        int question_size;
        unsigned char *question = build_question_section("codecrafters.io", 1, 1, reinterpret_cast<size_t&>(question_size));
        unsigned char *header = create_dns_header(1234, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0);
+       std:: cout << "Header id = " << ((header[0] << 8) | header[1]) << std::endl;
        unsigned char *response = new unsigned char[12 + question_size];
        std::memcpy(response, header, 12);
        std::memcpy(response + 12, question, static_cast<size_t>(question_size));
