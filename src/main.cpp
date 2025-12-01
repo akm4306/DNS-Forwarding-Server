@@ -59,11 +59,12 @@ int main() {
        buffer[bytesRead] = '\0';
        std::cout << "Received " << bytesRead << " bytes: " << buffer << std::endl;
 
-       // Create an empty response
-       unsigned char response[] = {0x00, 0x00, 1<<7, 0x00, 1<<7, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x0c, 0x63, 0x6f, 0x64, 0x65, 0x63, 0x72, 0x61, 0x66, 0x74, 0x65, 0x72, 0x73, 0x02, 0x69, 0x6f, 0x00, 1<<7, 0x00, 1<<7, 0x00};
+       unsigned char question[] = {0x0c, 'c', 'o', 'd', 'e', 'c', 'r', 'a', 'f', 't', 'e', 'r', 's', 0x02, 'i', 'o', 0x00, 0x00, 0x01, 0x00, 0x01};
+       unsigned char response[12 + sizeof(question)] = {0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00};
+
        uint16_t packet_id = htons(1234);
        std::memcpy(response, &packet_id, sizeof(packet_id));
-
+       std::memcpy(response + 12, question, sizeof(question));
        // Send response
        if (sendto(udpSocket, response, sizeof(response), 0, reinterpret_cast<struct sockaddr*>(&clientAddress), sizeof(clientAddress)) == -1) {
            perror("Failed to send response");
