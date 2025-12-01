@@ -122,8 +122,9 @@ int main() {
        unsigned char *response = new unsigned char[12 + question_size];
        std::memcpy(response, header, 12);
        std::memcpy(response + 12, question, static_cast<size_t>(question_size));
+       size_t response_size = 12 + question_size;
        // Send response
-       if (sendto(udpSocket, response, sizeof(response), 0, reinterpret_cast<struct sockaddr*>(&clientAddress), sizeof(clientAddress)) == -1) {
+       if (sendto(udpSocket, response, response_size, 0, reinterpret_cast<struct sockaddr*>(&clientAddress), sizeof(clientAddress)) == -1) {
            perror("Failed to send response");
        }
    }
