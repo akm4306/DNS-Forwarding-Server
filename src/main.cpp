@@ -125,17 +125,20 @@ int main() {
            perror("Error receiving data");
            break;
        }
+       uint16_t qid_net;
+        std::memcpy(&qid_net, buffer, 2);
+        uint16_t qid = ntohs(qid_net);
 
        buffer[bytesRead] = '\0';
        //Build and send response
        std::cout << "Received " << bytesRead << " bytes: " << buffer << std::endl;
-       int question_size;
-       unsigned char *question = build_question_section("codecrafters.io", 1, 1, reinterpret_cast<size_t&>(question_size));
-       unsigned char *header = create_dns_header(1234, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0);
-       std:: cout << "Header id = " << ((header[0] << 8) | header[1]) << std::endl;
+       size_t question_size;
+       unsigned char *question = build_question_section("codecrafters.io", 1, 1, question_size);
+       unsigned char *header = create_dns_header(qid, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0);
+       std:: cout << "Header id = " << qid_net << std::endl;
        unsigned char *response = new unsigned char[12 + question_size];
        std::memcpy(response, header, 12);
-       std::memcpy(response + 12, question, static_cast<size_t>(question_size));
+       std::memcpy(response + 12, question, question_size);
        size_t response_size = 12 + question_size;
        // Send response
        if (sendto(udpSocket, response, response_size, 0, reinterpret_cast<struct sockaddr*>(&clientAddress), sizeof(clientAddress)) == -1) {
