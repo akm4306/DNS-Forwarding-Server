@@ -121,7 +121,7 @@ int main() {
        uint16_t *header = create_dns_header(1234, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0);
        unsigned char *response = new unsigned char[12 + question_size];
        std::memcpy(response, header, 12);
-       std::memcpy(response + 12, question, sizeof(question));
+       std::memcpy(response + 12, question, static_cast<size_t>(question_size));
        // Send response
        if (sendto(udpSocket, response, sizeof(response), 0, reinterpret_cast<struct sockaddr*>(&clientAddress), sizeof(clientAddress)) == -1) {
            perror("Failed to send response");
