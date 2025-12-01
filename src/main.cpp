@@ -4,20 +4,33 @@
 #include <netinet/in.h>
 #include <unistd.h>
 
-uint16_t* create_dns_header(uint16_t id, bool qr, uint8_t opcode, bool aa,
+unsigned char* create_dns_header(uint16_t id, bool qr, uint8_t opcode, bool aa,
                                  bool tc, bool rd, bool ra, uint8_t z,
                                  uint8_t rcode, uint16_t qdcount,
                                  uint16_t ancount, uint16_t nscount,
                                  uint16_t arcount) {
-    uint16_t *header = new uint16_t[6];
-    header[0] = htons(id);
-    header[1] = htons((qr << 15) | (opcode << 11) | (aa << 10) |
-                     (tc << 9) | (rd << 8) | (ra << 7) |
-                     (z << 4) | rcode);
-    header[2] = htons(qdcount);
-    header[3] = htons(ancount);
-    header[4] = htons(nscount);
-    header[5] = htons(arcount);
+    unsigned char *header = new unsigned char[12];
+    uint16_t flags = 0;
+    flags |= (qr ? 1 : 0) << 15;
+    flags |= (opcode & 0x0F) << 11; 
+    flags |= (aa ? 1 : 0) << 10;
+    flags |= (tc ? 1 : 0) << 9;
+    flags |= (rd ? 1 : 0) << 8;
+    flags |= (ra ? 1 : 0) << 7;
+    flags |= (z & 0x07) << 4;
+    flags |= (rcode & 0x0F);    
+    uint16_t net_id = htons(id);
+    uint16_t net_flags = htons(flags);
+    uint16_t net_qdcount = htons(qdcount);  
+    uint16_t net_ancount = htons(ancount);
+    uint16_t net_nscount = htons(nscount);
+    uint16_t net_arcount = htons(arcount);
+    std::memcpy(header, &net_id, sizeof(net_id));
+    std::memcpy(header + 2, &net_flags, sizeof(net_flags));
+    std::memcpy(header + 4, &net_qdcount, sizeof(net_qdcount));
+    std::memcpy(header + 6, &net_ancount, sizeof(net_ancount));
+    std::memcpy(header + 8, &net_nscount, sizeof(net_nscount));
+    std::memcpy(header + 10, &net_arcount, sizeof(net_arcount));
     return header;
 }
 
@@ -118,7 +131,7 @@ int main() {
        std::cout << "Received " << bytesRead << " bytes: " << buffer << std::endl;
        int question_size;
        unsigned char *question = build_question_section("codecrafters.io", 1, 1, reinterpret_cast<size_t&>(question_size));
-       uint16_t *header = create_dns_header(1234, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0);
+       unsigned char *header = create_dns_header(1234, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0);
        unsigned char *response = new unsigned char[12 + question_size];
        std::memcpy(response, header, 12);
        std::memcpy(response + 12, question, static_cast<size_t>(question_size));
