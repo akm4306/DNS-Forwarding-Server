@@ -60,7 +60,7 @@ int main() {
        std::cout << "Received " << bytesRead << " bytes: " << buffer << std::endl;
 
        unsigned char question[] = {0x0c, 'c', 'o', 'd', 'e', 'c', 'r', 'a', 'f', 't', 'e', 'r', 's', 0x02, 'i', 'o', 0x00, 0x00, 0x01, 0x00, 0x01};
-       unsigned char response[12 + sizeof(question)] = {0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00};
+       unsigned char response[12 + sizeof(question)] = {0x00, 0x00, 1<<7, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00};
 
        uint16_t packet_id = htons(1234);
        std::memcpy(response, &packet_id, sizeof(packet_id));
