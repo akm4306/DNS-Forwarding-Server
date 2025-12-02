@@ -34,32 +34,75 @@ unsigned char* create_dns_header(uint16_t id, bool qr, uint8_t opcode, bool aa,
     return header;
 }
 
-unsigned char* build_question_section(const std::string &domain, uint16_t qtype, uint16_t qclass, size_t &out_size) {
-    size_t domain_len = domain.length();
-    size_t question_size = domain_len + 2 + 4; // domain + null byte + qtype + qclass
-    unsigned char *question = new unsigned char[question_size];
+unsigned char* domain_name_to_dns_format(const std::string &domain_name, size_t &out_size) {
     size_t pos = 0;
-
-    // Encode domain name
+    unsigned char *dns_format = new unsigned char[domain_name.length() + 2];
     size_t start = 0;
-    size_t end = domain.find('.');
+    size_t end = domain_name.find('.');
     while (end != std::string::npos) {
         size_t label_len = end - start;
-        question[pos++] = static_cast<unsigned char>(label_len);
-        std::memcpy(&question[pos], domain.c_str() + start, label_len);
+        dns_format[pos++] = static_cast<unsigned char>(label_len);
+        std::memcpy(&dns_format[pos], domain_name.c_str() + start, label_len);
         pos += label_len;
         start = end + 1;
-        end = domain.find('.', start);
+        end = domain_name.find('.', start);
     }
-    // Last label
-    size_t label_len = domain_len - start;
-    question[pos++] = static_cast<unsigned char>(label_len);
-    std::memcpy(&question[pos], domain.c_str() + start, label_len);
+    size_t label_len = domain_name.length() - start;
+    dns_format[pos++] = static_cast<unsigned char>(label_len);
+    std::memcpy(&dns_format[pos], domain_name.c_str() + start, label_len);
     pos += label_len;
+    dns_format[pos++] = 0x00; // Null byte to end the domain name
+    out_size = pos;
+    return dns_format;
+}
 
-    // Null byte to end the domain name
-    question[pos++] = 0x00;
+unsigned char* build_answer_section(const std::string &domain_name, uint32_t ttl, const std::string &ip_address, size_t &out_size) {
+    unsigned char *domain_encoded = domain_name_to_dns_format(domain_name, out_size);
+    size_t pos = 0;
+    pos += out_size;
+    unsigned char *answer = new unsigned char[domain_name.length() + 2 + 10 + 4]; // domain + type + class + ttl + rdlength + rdata
+    std::memcpy(&answer[0], domain_encoded, out_size);
+    // Type (A record)
+    uint16_t type = htons(1);
+    std::memcpy(&answer[pos], &type, sizeof(type));
+    pos += sizeof(type);
 
+    // Class (IN)
+    uint16_t qclass = htons(1);
+    std::memcpy(&answer[pos], &qclass, sizeof(qclass));
+    pos += sizeof(qclass);
+
+    // TTL
+    uint32_t net_ttl = htonl(ttl);
+    std::memcpy(&answer[pos], &net_ttl, sizeof(net_ttl));
+    pos += sizeof(net_ttl);
+
+    // RDLENGTH
+    uint16_t rdlength = htons(4); // IPv4 address length
+    std::memcpy(&answer[pos], &rdlength, sizeof(rdlength));
+    pos += sizeof(rdlength);
+
+    // RDATA (IPv4 address)
+    unsigned int byte1, byte2, byte3, byte4;
+    sscanf(ip_address.c_str(), "%u.%u.%u.%u", &byte1, &byte2, &byte3, &byte4);
+    answer[pos++] = static_cast<unsigned char>(byte1);
+    answer[pos++] = static_cast<unsigned char>(byte2);
+    answer[pos++] = static_cast<unsigned char>(byte3);
+    answer[pos++] = static_cast<unsigned char>(byte4);
+
+    out_size = pos;
+    return answer;
+}
+
+unsigned char* build_question_section(const std::string &domain, uint16_t qtype, uint16_t qclass, size_t &out_size) {
+    size_t domain_size;
+    unsigned char *domain_encoded = domain_name_to_dns_format(domain, domain_size);
+    size_t question_size = domain_size + 4; // QTYPE (2 bytes)
+    unsigned char *question = new unsigned char[question_size];
+    size_t pos = 0;
+    // Copy domain name
+    std::memcpy(&question[pos], domain_encoded, domain_size);
+    pos += domain_size;
     // QTYPE
     uint16_t net_qtype = htons(qtype);
     std::memcpy(&question[pos], &net_qtype, sizeof(net_qtype));
@@ -132,14 +175,16 @@ int main() {
        buffer[bytesRead] = '\0';
        //Build and send response
        std::cout << "Received " << bytesRead << " bytes: " << buffer << std::endl;
-       size_t question_size;
+       size_t question_size, answer_size;
        unsigned char *question = build_question_section("codecrafters.io", 1, 1, question_size);
-       unsigned char *header = create_dns_header(qid, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0);
-       std:: cout << "Header id = " << qid_net << std::endl;
-       unsigned char *response = new unsigned char[12 + question_size];
+       unsigned char *header = create_dns_header(qid, 1, 0, 0, 0, 1, 0, 0, 0, 1, 1, 0, 0);
+       unsigned char *answer = build_answer_section("codecrafters.io", 300, "8.8.8.8", answer_size);
+       std::cout << "Ans" << answer_size << std::endl;
+       unsigned char *response = new unsigned char[12 + question_size + answer_size];
        std::memcpy(response, header, 12);
        std::memcpy(response + 12, question, question_size);
-       size_t response_size = 12 + question_size;
+       std::memcpy(response + 12 + question_size, answer, answer_size);     
+       size_t response_size = 12 + question_size + answer_size;
        // Send response
        if (sendto(udpSocket, response, response_size, 0, reinterpret_cast<struct sockaddr*>(&clientAddress), sizeof(clientAddress)) == -1) {
            perror("Failed to send response");
