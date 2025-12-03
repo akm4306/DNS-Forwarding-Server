@@ -39,7 +39,7 @@ unsigned char *create_dns_header(uint16_t id, bool qr, uint8_t opcode, bool aa,
     return header;
 }
 
-void make_dns_header(const char *buffer, unsigned char *response, bool answer)
+void make_dns_header(const char *buffer, unsigned char *response, bool answer, uint16_t &qdc)
 {
     // read ID and flags from the query
     uint16_t qid_net;
@@ -64,34 +64,70 @@ void make_dns_header(const char *buffer, unsigned char *response, bool answer)
     std::memcpy(&qdcount_net, buffer + 4, 2);
     uint16_t qdcount = ntohs(qdcount_net);
 
-    // If we're going to include one A answer, set ancount = 1
-    uint16_t ancount = (answer && rcode == 0) ? 1 : 0;
+    uint16_t ancount = qdcount; 
 
     unsigned char *new_header = create_dns_header(qid, qr, opcode, aa, tc, rd, ra, z, rcode, qdcount,
                                                  ancount, 0, 0);
     std::memcpy(response, new_header, 12);
     delete[] new_header;
+    qdc = qdcount;
 }
 
-// Copy the QNAME labels from buffer to response, starting at offset,
-// and update offset to point just after the question in the response.
 void deserialize_dns_query(const char *buffer, int &offset, unsigned char *response)
 {
-    // offset here is expected to be 12 (after header)
     int read_pos = offset;
     int write_pos = offset;
 
-    // copy labels until zero length label
+    // Handle QNAME, which may be compressed (pointer) or uncompressed (labels)
+
+    // Decompress QNAME if compressed (pointer), else copy labels
     while (true)
     {
-        uint8_t len = static_cast<uint8_t>(buffer[read_pos++]);
-        response[write_pos++] = len;
-        if (len == 0) break;
-        std::memcpy(response + write_pos, buffer + read_pos, len);
-        read_pos += len;
-        write_pos += len;
+        uint8_t len = static_cast<uint8_t>(buffer[read_pos]);
+        if ((len & 0xC0) == 0xC0)
+        {
+            // Pointer compression: decompress from pointed offset
+            uint16_t ptr = ((len & 0x3F) << 8) | static_cast<uint8_t>(buffer[read_pos + 1]);
+            int ptr_pos = ptr;
+            // Recursively decompress labels from pointer
+            while (true)
+            {
+                uint8_t plen = static_cast<uint8_t>(buffer[ptr_pos]);
+                if ((plen & 0xC0) == 0xC0)
+                {
+                    // Nested pointer (rare, but possible)
+                    uint16_t nptr = ((plen & 0x3F) << 8) | static_cast<uint8_t>(buffer[ptr_pos + 1]);
+                    ptr_pos = nptr;
+                    continue;
+                }
+                if (plen == 0)
+                {
+                    response[write_pos++] = 0;
+                    break;
+                }
+                response[write_pos++] = plen;
+                std::memcpy(response + write_pos, buffer + ptr_pos + 1, plen);
+                write_pos += plen;
+                ptr_pos += plen + 1;
+            }
+            read_pos += 2;
+            break;
+        }
+        else
+        {
+            // Normal label
+            read_pos++;
+            if (len == 0)
+            {
+                response[write_pos++] = 0;
+                break;
+            }
+            response[write_pos++] = len;
+            std::memcpy(response + write_pos, buffer + read_pos, len);
+            read_pos += len;
+            write_pos += len;
+        }
     }
-
     // Copy QTYPE and QCLASS from the incoming buffer (4 bytes)
     std::memcpy(response + write_pos, buffer + read_pos, 4);
     read_pos += 4;
@@ -101,13 +137,23 @@ void deserialize_dns_query(const char *buffer, int &offset, unsigned char *respo
     offset = write_pos;
 }
 
-// Append an A-record answer that points to the question name using pointer compression (0xC0 0x0C)
-void deserialize_dns_answer(int &offset, unsigned char *response)
+void deserialize_dns_answer(int &offset, int &qp, unsigned char *response)
 {
-    // Name: pointer to offset 0x0C (start of QNAME in message)
-    response[offset++] = 0xC0;
-    response[offset++] = 0x0C;
-
+    int name_pos = qp;
+    while (true) {
+        uint8_t len = static_cast<uint8_t>(response[name_pos]);
+        if (len == 0) {
+            response[offset++] = 0;
+            name_pos++;
+            break;
+        }
+        response[offset++] = len;
+        name_pos++;
+        std::memcpy(response + offset, response + name_pos, len);
+        offset += len;
+        name_pos += len;
+    }
+    qp = name_pos;
     // Type A
     uint16_t type = htons(1);
     std::memcpy(response + offset, &type, sizeof(type));
@@ -133,18 +179,25 @@ void deserialize_dns_answer(int &offset, unsigned char *response)
     response[offset++] = 8;
     response[offset++] = 8;
     response[offset++] = 8;
+    //Update qp to point after question
+    qp += 4; // QTYPE and QCLASS
 }
 
 void deserialize_dns_message(const char *buffer, unsigned char *response, size_t &outsize) {
     // Start by building a response header; we'll answer (so pass answer=true)
-    make_dns_header(buffer, response, true);
+    uint16_t qdcount = 0;
+    make_dns_header(buffer, response, true, qdcount);
 
     int offset = 12; // position after header in both buffer and response
     // Copy question from buffer -> response (so the response contains the same question)
-    deserialize_dns_query(buffer, offset, response);
-
+    for (int i = 0; i < qdcount; ++i) {
+        deserialize_dns_query(buffer, offset, response);
+    }
     // Append a single A record answer using pointer compression
-    deserialize_dns_answer(offset, response);
+    int read_pos = 12; // start of question in response
+    for (int i = 0; i < qdcount; ++i) {
+        deserialize_dns_answer(offset, read_pos, response);
+    }
 
     outsize = static_cast<size_t>(offset);
 }
